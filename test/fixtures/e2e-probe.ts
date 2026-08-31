@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { snapshotBackgroundWork } from "pi-subagents/background-work";
+import { snapshotExternalRuns } from "pi-subagents/external-runs";
 
 const REQUEST_CHANNEL = "pi-background-tasks:request:v1";
 const RESPONSE_CHANNEL = "pi-background-tasks:response:v1";
@@ -36,7 +37,7 @@ export default function installE2eProbe(pi: any): void {
         operation: "run",
         payload: {
           name: "interop e2e",
-          command: `${process.execPath} -e "setTimeout(() => {}, 1500)"`,
+          command: `"${process.execPath}" -e "setTimeout(() => {}, 3000)"`,
           isAgent: false,
           notifyOnCompletion: false,
           triggerOnCompletion: false,
@@ -47,20 +48,28 @@ export default function installE2eProbe(pi: any): void {
         throw new Error(`background run failed: ${started.error ?? "missing task id"}`);
       }
       const taskId = started.result.id;
+      const terminal = waitForEvent(pi, TERMINAL_CHANNEL, (payload) => payload?.task?.id === taskId);
 
       await new Promise((resolve) => setTimeout(resolve, 1_100));
       const projected = snapshotBackgroundWork(sessionId).items;
       if (!projected.some((item) => item.provider === "pi-background-tasks" && item.id === taskId)) {
         throw new Error("running task was not projected into pi-subagents");
       }
+      const card = snapshotExternalRuns(sessionId).find((run) => run.id === `pi-background-tasks/${taskId}`);
+      if (!card || card.label !== "interop e2e" || card.state !== "running" || card.startedAt !== started.result.startTime) {
+        throw new Error("running task did not produce a named FleetView record");
+      }
 
-      await waitForEvent(pi, TERMINAL_CHANNEL, (payload) => payload?.task?.id === taskId);
+      await terminal;
       const afterTerminal = snapshotBackgroundWork(sessionId).items;
       if (afterTerminal.some((item) => item.provider === "pi-background-tasks" && item.id === taskId)) {
         throw new Error("terminal task remained projected into pi-subagents");
       }
-      await writeFile(resultPath, JSON.stringify({ taskId, projected: true, terminalRemoved: true }));
+      const finished = snapshotExternalRuns(sessionId).find((run) => run.id === `pi-background-tasks/${taskId}`);
+      if (!finished || finished.state !== "completed" || !finished.endedAt || !finished.preview?.includes("exit code 0")) {
+        throw new Error("completed task did not retain a final FleetView summary");
+      }
+      await writeFile(resultPath, JSON.stringify({ taskId, projected: true, terminalRemoved: true, fleetDisplay: true }));
     },
   });
 }
-

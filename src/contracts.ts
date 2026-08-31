@@ -14,7 +14,21 @@ export interface EventBusLike {
 export interface BackgroundTaskSnapshot {
   id: string;
   status: string;
+  name?: string;
+  startTime?: number;
+  endTime?: number;
+  exitCode?: number;
+  signal?: string;
+  error?: string;
+  outputPath?: string;
 }
+
+/**
+ * Terminal statuses from the background-tasks task lifecycle. A task is treated
+ * as active whenever its status is not in this set, so a future non-terminal
+ * status is projected into subagent_wait instead of silently disappearing.
+ */
+export const TERMINAL_TASK_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "killed"]);
 
 export interface BackgroundTaskStatusResponse {
   schema_version: typeof BACKGROUND_TASK_RESPONSE_SCHEMA;
@@ -63,8 +77,8 @@ export function parseStatusResponse(value: unknown): BackgroundTaskStatusRespons
     };
   }
   if (!isRecord(value.result) || !Array.isArray(value.result.tasks)) return undefined;
-  const tasks = value.result.tasks.filter(isBackgroundTaskSnapshot);
-  if (tasks.length !== value.result.tasks.length) return undefined;
+  if (!value.result.tasks.every(isBackgroundTaskSnapshot)) return undefined;
+  const tasks = value.result.tasks.map(displaySnapshot);
   return {
     schema_version: BACKGROUND_TASK_RESPONSE_SCHEMA,
     request_id: value.request_id,
@@ -100,10 +114,37 @@ export function parseCapabilitiesResponse(value: unknown): BackgroundTaskCapabil
   };
 }
 
+/**
+ * A successful `run`/`kill` response means the task set just changed. Only
+ * EventBus callers produce these frames; a task started through the
+ * background-task tools is discovered through the extension's tool_result hook.
+ */
+export function isTaskMutationResponse(value: unknown): boolean {
+  return isRecord(value)
+    && value.schema_version === BACKGROUND_TASK_RESPONSE_SCHEMA
+    && (value.operation === "run" || value.operation === "kill")
+    && value.ok === true;
+}
+
 export function parseTerminalEvent(value: unknown): BackgroundTaskTerminalEvent | undefined {
   if (!isRecord(value) || value.schema_version !== BACKGROUND_TASK_TERMINAL_SCHEMA) return undefined;
   if (!isBackgroundTaskSnapshot(value.task)) return undefined;
-  return { schema_version: BACKGROUND_TASK_TERMINAL_SCHEMA, task: value.task };
+  return { schema_version: BACKGROUND_TASK_TERMINAL_SCHEMA, task: displaySnapshot(value.task) };
+}
+
+// Optional display metadata must never invalidate an otherwise usable liveness
+// frame. Whitelist it here; commands, raw logs and execution controls stay out.
+function displaySnapshot(value: BackgroundTaskSnapshot): BackgroundTaskSnapshot {
+  const result: BackgroundTaskSnapshot = { id: value.id, status: value.status };
+  for (const key of ["name", "signal", "error", "outputPath"] as const) {
+    if (typeof value[key] === "string" && value[key].trim()) result[key] = value[key].slice(0, 4096);
+  }
+  for (const key of ["startTime", "endTime"] as const) {
+    const time = value[key];
+    if (typeof time === "number" && Number.isSafeInteger(time) && time >= 0 && time <= 8_640_000_000_000_000) result[key] = time;
+  }
+  if (typeof value.exitCode === "number" && Number.isSafeInteger(value.exitCode)) result.exitCode = value.exitCode;
+  return result;
 }
 
 function isBackgroundTaskSnapshot(value: unknown): value is BackgroundTaskSnapshot {

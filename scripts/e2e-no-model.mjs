@@ -50,8 +50,8 @@ try {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     try {
       const result = JSON.parse(await readFile(resultPath, "utf8"));
-      if (!result.projected || !result.terminalRemoved) throw new Error("E2E result was incomplete");
-      console.log(`No-model E2E passed for task ${result.taskId}.`);
+      if (!result.projected || !result.terminalRemoved || !result.fleetDisplay) throw new Error("E2E result was incomplete");
+      console.log(`No-model E2E passed for task ${result.taskId}: waiting and FleetView display records.`);
       break;
     } catch (error) {
       if (attempt === 49) throw error;

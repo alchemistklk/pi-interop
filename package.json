@@ -31,12 +31,10 @@
     "check": "npm run typecheck && npm run test",
     "test:e2e:no-model": "node scripts/e2e-no-model.mjs"
   },
-  "dependencies": {
-    "pi-subagents": "^0.59.0"
-  },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=0.84.3",
-    "pi-background-tasks": "^2.4.2"
+    "pi-background-tasks": "^2.4.2",
+    "pi-subagents": "^0.59.0"
   },
   "peerDependenciesMeta": {
     "@earendil-works/pi-coding-agent": {
@@ -48,6 +46,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "pi-subagents": "^0.59.0",
     "typescript": "^6.0.3",
     "vitest": "^4.1.10"
   },
